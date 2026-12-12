@@ -18,6 +18,8 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 public class BotCraftingHelper {
@@ -42,7 +44,10 @@ public class BotCraftingHelper {
         };
 
         CraftingInventory grid = new CraftingInventory(handler, 3, 3);
-        if (!fillGridForTarget(grid, botInv, targetItem)) {
+        List<ItemStack> takenStacks = new ArrayList<>();
+
+        if (!fillGridForTarget(grid, botInv, targetItem, takenStacks)) {
+            returnStacks(botInv, takenStacks);
             actor.closeHandledScreen();
             return false;
         }
@@ -52,12 +57,14 @@ public class BotCraftingHelper {
             .getFirstMatch(RecipeType.CRAFTING, input, world);
 
         if (match.isEmpty()) {
+            returnStacks(botInv, takenStacks);
             actor.closeHandledScreen();
             return false;
         }
 
         ItemStack result = match.get().value().craft(input, world.getRegistryManager());
         if (result.isEmpty()) {
+            returnStacks(botInv, takenStacks);
             actor.closeHandledScreen();
             return false;
         }
@@ -76,44 +83,47 @@ public class BotCraftingHelper {
         return true;
     }
 
-    private static boolean fillGridForTarget(CraftingInventory grid, SimpleInventory inv, Item target) {
+    private static boolean fillGridForTarget(CraftingInventory grid, SimpleInventory inv, Item target, List<ItemStack> taken) {
         if (target == Items.OAK_PLANKS) {
-            return placeSingle(grid, inv, Items.OAK_LOG, 0);
+            return placeSingleAnyLog(grid, inv, 0, taken);
         }
         if (target == Items.STICK) {
-            return placeVerticalTwo(grid, inv, Items.OAK_PLANKS, 0, 3);
+            return placeVerticalTwo(grid, inv, Items.OAK_PLANKS, 0, 3, taken);
         }
         if (target == Items.CRAFTING_TABLE) {
-            return placeTwoByTwo(grid, inv, Items.OAK_PLANKS);
+            return placeTwoByTwo(grid, inv, Items.OAK_PLANKS, taken);
         }
         if (target == Items.WOODEN_PICKAXE) {
-            return placePickaxe(grid, inv, Items.OAK_PLANKS);
+            return placePickaxe(grid, inv, Items.OAK_PLANKS, taken);
         }
         if (target == Items.STONE_PICKAXE) {
-            return placePickaxe(grid, inv, Items.COBBLESTONE);
+            return placePickaxe(grid, inv, Items.COBBLESTONE, taken);
         }
         if (target == Items.IRON_PICKAXE) {
-            return placePickaxe(grid, inv, Items.IRON_INGOT);
+            return placePickaxe(grid, inv, Items.IRON_INGOT, taken);
         }
         if (target == Items.DIAMOND_PICKAXE) {
-            return placePickaxe(grid, inv, Items.DIAMOND);
+            return placePickaxe(grid, inv, Items.DIAMOND, taken);
         }
         return false;
     }
 
-    private static boolean placeSingle(CraftingInventory grid, SimpleInventory inv, Item mat, int slot) {
-        ItemStack take = takeItem(inv, mat, 1);
-        if (take.isEmpty()) return false;
-        grid.setStack(slot, take);
-        return true;
+    private static boolean placeSingleAnyLog(CraftingInventory grid, SimpleInventory inv, int slot, List<ItemStack> taken) {
+        Item[] logTypes = {Items.OAK_LOG, Items.SPRUCE_LOG, Items.BIRCH_LOG};
+        for (Item log : logTypes) {
+            ItemStack take = takeItem(inv, log, 1, taken);
+            if (!take.isEmpty()) {
+                grid.setStack(slot, take);
+                return true;
+            }
+        }
+        return false;
     }
 
-    private static boolean placeVerticalTwo(CraftingInventory grid, SimpleInventory inv, Item mat, int top, int bottom) {
-        ItemStack a = takeItem(inv, mat, 1);
-        ItemStack b = takeItem(inv, mat, 1);
+    private static boolean placeVerticalTwo(CraftingInventory grid, SimpleInventory inv, Item mat, int top, int bottom, List<ItemStack> taken) {
+        ItemStack a = takeItem(inv, mat, 1, taken);
+        ItemStack b = takeItem(inv, mat, 1, taken);
         if (a.isEmpty() || b.isEmpty()) {
-            if (!a.isEmpty()) inv.addStack(a);
-            if (!b.isEmpty()) inv.addStack(b);
             return false;
         }
         grid.setStack(top, a);
@@ -121,22 +131,22 @@ public class BotCraftingHelper {
         return true;
     }
 
-    private static boolean placeTwoByTwo(CraftingInventory grid, SimpleInventory inv, Item mat) {
+    private static boolean placeTwoByTwo(CraftingInventory grid, SimpleInventory inv, Item mat, List<ItemStack> taken) {
         int[] slots = {0, 1, 3, 4};
         for (int s : slots) {
-            ItemStack taken = takeItem(inv, mat, 1);
-            if (taken.isEmpty()) return false;
-            grid.setStack(s, taken);
+            ItemStack takenStack = takeItem(inv, mat, 1, taken);
+            if (takenStack.isEmpty()) return false;
+            grid.setStack(s, takenStack);
         }
         return true;
     }
 
-    private static boolean placePickaxe(CraftingInventory grid, SimpleInventory inv, Item headMat) {
-        ItemStack h0 = takeItem(inv, headMat, 1);
-        ItemStack h1 = takeItem(inv, headMat, 1);
-        ItemStack h2 = takeItem(inv, headMat, 1);
-        ItemStack s4 = takeItem(inv, Items.STICK, 1);
-        ItemStack s7 = takeItem(inv, Items.STICK, 1);
+    private static boolean placePickaxe(CraftingInventory grid, SimpleInventory inv, Item headMat, List<ItemStack> taken) {
+        ItemStack h0 = takeItem(inv, headMat, 1, taken);
+        ItemStack h1 = takeItem(inv, headMat, 1, taken);
+        ItemStack h2 = takeItem(inv, headMat, 1, taken);
+        ItemStack s4 = takeItem(inv, Items.STICK, 1, taken);
+        ItemStack s7 = takeItem(inv, Items.STICK, 1, taken);
 
         if (h0.isEmpty() || h1.isEmpty() || h2.isEmpty() || s4.isEmpty() || s7.isEmpty()) {
             return false;
@@ -150,13 +160,26 @@ public class BotCraftingHelper {
         return true;
     }
 
-    private static ItemStack takeItem(SimpleInventory inv, Item item, int count) {
+    private static ItemStack takeItem(SimpleInventory inv, Item item, int count, List<ItemStack> taken) {
         for (int i = 0; i < inv.size(); i++) {
             ItemStack stack = inv.getStack(i);
             if (!stack.isEmpty() && stack.isOf(item) && stack.getCount() >= count) {
-                return inv.removeStack(i, count);
+                ItemStack removed = inv.removeStack(i, count);
+                if (!removed.isEmpty()) {
+                    taken.add(removed.copy());
+                }
+                return removed;
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    private static void returnStacks(SimpleInventory inv, List<ItemStack> taken) {
+        for (ItemStack stack : taken) {
+            if (!stack.isEmpty()) {
+                inv.addStack(stack.copy());
+            }
+        }
+        taken.clear();
     }
 }
