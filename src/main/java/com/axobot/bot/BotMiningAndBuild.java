@@ -21,6 +21,93 @@ public class BotMiningAndBuild {
     private static BlockPos activeMiningPos = null;
     private static int miningProgress = 0;
 
+    public static void tickCraftStonePickaxe(AxoBotEntity bot, ServerWorld world, ServerPlayerEntity actor) {
+        if (world == null || actor == null) return;
+
+        int logs = bot.getInventory().count(Items.OAK_LOG);
+        int planks = bot.getInventory().count(Items.OAK_PLANKS);
+        int sticks = bot.getInventory().count(Items.STICK);
+        int cobble = bot.getInventory().count(Items.COBBLESTONE);
+        int stonePick = bot.getInventory().count(Items.STONE_PICKAXE);
+        int woodPick = bot.getInventory().count(Items.WOODEN_PICKAXE);
+
+        if (stonePick > 0) {
+            equipItemToMainHand(bot, actor, Items.STONE_PICKAXE);
+            bot.say("Tas kazmayi yaptim ve elime aldim!");
+            bot.setGoal("IDLE");
+            return;
+        }
+
+        if (woodPick > 0) {
+            equipItemToMainHand(bot, actor, Items.WOODEN_PICKAXE);
+        }
+
+        if (logs + planks < 6) {
+            BlockPos logPos = findNearestBlock(world, actor.getBlockPos(), 14,
+                Blocks.OAK_LOG, Blocks.SPRUCE_LOG, Blocks.BIRCH_LOG);
+            if (logPos != null) {
+                mineBlockGradually(bot, world, actor, logPos, Items.OAK_LOG, false);
+                return;
+            }
+        }
+
+        BlockPos tablePos = findNearestBlock(world, actor.getBlockPos(), 8, Blocks.CRAFTING_TABLE);
+        if (tablePos == null && planks >= 4) {
+            tablePos = actor.getBlockPos().east();
+            if (world.getBlockState(tablePos).isAir() || world.getBlockState(tablePos).isReplaceable()) {
+                world.setBlockState(tablePos, Blocks.CRAFTING_TABLE.getDefaultState());
+                interactWithCraftingTable(bot, world, actor, tablePos);
+                bot.say("Calisma masasi koydum ve basina gectim.");
+                return;
+            }
+        }
+
+        if (tablePos != null) {
+            if (planks < 8 && logs > 0) {
+                interactWithCraftingTable(bot, world, actor, tablePos);
+                if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.OAK_PLANKS)) {
+                    bot.say("Odunlari tahtaya cevirdim.");
+                }
+                return;
+            }
+            if (sticks < 4 && bot.getInventory().count(Items.OAK_PLANKS) >= 2) {
+                interactWithCraftingTable(bot, world, actor, tablePos);
+                if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.STICK)) {
+                    bot.say("Cubuk hazirladim.");
+                }
+                return;
+            }
+            if (woodPick == 0 && cobble < 3 && bot.getInventory().count(Items.OAK_PLANKS) >= 3 && bot.getInventory().count(Items.STICK) >= 2) {
+                interactWithCraftingTable(bot, world, actor, tablePos);
+                if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.WOODEN_PICKAXE)) {
+                    equipItemToMainHand(bot, actor, Items.WOODEN_PICKAXE);
+                    bot.say("Tahta kazma yaptim.");
+                }
+                return;
+            }
+        }
+
+        if (cobble < 3) {
+            BlockPos stonePos = findNearestBlock(world, actor.getBlockPos(), 12, Blocks.STONE, Blocks.COBBLESTONE);
+            if (stonePos != null) {
+                mineBlockGradually(bot, world, actor, stonePos, Items.COBBLESTONE, woodPick > 0);
+                return;
+            }
+        }
+
+        if (tablePos != null && cobble >= 3 && bot.getInventory().count(Items.STICK) >= 2) {
+            interactWithCraftingTable(bot, world, actor, tablePos);
+            if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.STONE_PICKAXE)) {
+                equipItemToMainHand(bot, actor, Items.STONE_PICKAXE);
+                bot.say("Tas kazma hazir, elime aldim!");
+                bot.setGoal("IDLE");
+            }
+            return;
+        }
+
+        bot.stepToward(actor.getBlockPos().north());
+    }
+
     public static void tickMineDiamond(AxoBotEntity bot, ServerWorld world, ServerPlayerEntity actor) {
         if (world == null || actor == null) return;
 
@@ -30,16 +117,13 @@ public class BotMiningAndBuild {
         int cobble = bot.getInventory().count(Items.COBBLESTONE);
         int stonePick = bot.getInventory().count(Items.STONE_PICKAXE);
         int woodPick = bot.getInventory().count(Items.WOODEN_PICKAXE);
-        int diamonds = bot.getInventory().count(Items.DIAMOND);
 
-        // Elinde uygun kazma varsa ana ele al (gelisim gostergesi)
         if (stonePick > 0) {
             equipItemToMainHand(bot, actor, Items.STONE_PICKAXE);
         } else if (woodPick > 0) {
             equipItemToMainHand(bot, actor, Items.WOODEN_PICKAXE);
         }
 
-        // 1. Adim: Once eliyle yavas yavas odun kir
         if (logs + planks < 6) {
             BlockPos logPos = findNearestBlock(world, actor.getBlockPos(), 12,
                 Blocks.OAK_LOG, Blocks.SPRUCE_LOG, Blocks.BIRCH_LOG);
@@ -49,7 +133,6 @@ public class BotMiningAndBuild {
             }
         }
 
-        // 2. Adim: Crafting table kur ve etkilesim (tiklama) yap
         BlockPos tablePos = findNearestBlock(world, actor.getBlockPos(), 7, Blocks.CRAFTING_TABLE);
         if (tablePos == null && planks >= 4) {
             tablePos = actor.getBlockPos().east();
@@ -80,13 +163,12 @@ public class BotMiningAndBuild {
                 interactWithCraftingTable(bot, world, actor, tablePos);
                 if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.WOODEN_PICKAXE)) {
                     equipItemToMainHand(bot, actor, Items.WOODEN_PICKAXE);
-                    bot.say("Tahta kazma yaptim, artik daha iyi kirarim.");
+                    bot.say("Tahta kazma yaptim.");
                 }
                 return;
             }
         }
 
-        // 3. Adim: Tas topla ve tas kazma yap
         if (cobble < 8 && stonePick == 0) {
             BlockPos stonePos = findNearestBlock(world, actor.getBlockPos(), 10, Blocks.STONE, Blocks.COBBLESTONE);
             if (stonePos != null) {
@@ -99,31 +181,58 @@ public class BotMiningAndBuild {
             interactWithCraftingTable(bot, world, actor, tablePos);
             if (BotCraftingHelper.craftWithTable(world, actor, bot.getInventory(), tablePos, Items.STONE_PICKAXE)) {
                 equipItemToMainHand(bot, actor, Items.STONE_PICKAXE);
-                bot.say("Tas kazmaya gectim! Derine inip elmas ariyorum.");
+                bot.say("Tas kazmaya gectim! Basamak yaparak asagi iniyorum.");
             }
             return;
         }
 
-        // 4. Adim: Derine in ve elmas madenini kir
         if (actor.getBlockY() > -54) {
-            BlockPos downPos = actor.getBlockPos().down();
-            if (!world.getBlockState(downPos).isAir() && !world.getBlockState(downPos).isOf(Blocks.BEDROCK)) {
-                mineBlockGradually(bot, world, actor, downPos, null, stonePick > 0 || woodPick > 0);
-                return;
-            }
+            stepDownStaircase(bot, world, actor, stonePick > 0 || woodPick > 0);
+            return;
         }
 
         BlockPos diamondPos = findNearestBlock(world, actor.getBlockPos(), 12, Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE);
         if (diamondPos != null) {
             mineBlockGradually(bot, world, actor, diamondPos, Items.DIAMOND, stonePick > 0);
             if (bot.getInventory().count(Items.DIAMOND) >= 1) {
-                bot.say("Elmas buldum ve envanterime aldim! Gelismis asamadayim, yeni emir bekliyorsun.");
+                bot.say("Elmas buldum ve envanterime aldim! Gelismis asamadayim.");
                 bot.setGoal("IDLE");
             }
             return;
         }
 
         bot.stepToward(actor.getBlockPos().north());
+    }
+
+    private static void stepDownStaircase(AxoBotEntity bot, ServerWorld world, ServerPlayerEntity actor, boolean hasTool) {
+        BlockPos current = actor.getBlockPos();
+        Direction dir = actor.getHorizontalFacing();
+        BlockPos stepFront = current.offset(dir);
+        BlockPos stepFrontUp = stepFront.up();
+        BlockPos stepFloor = stepFront.down();
+
+        if (!world.getBlockState(stepFrontUp).isAir() && !world.getBlockState(stepFrontUp).isOf(Blocks.BEDROCK)) {
+            mineBlockGradually(bot, world, actor, stepFrontUp, null, hasTool);
+            return;
+        }
+
+        if (!world.getBlockState(stepFront).isAir() && !world.getBlockState(stepFront).isOf(Blocks.BEDROCK)) {
+            mineBlockGradually(bot, world, actor, stepFront, null, hasTool);
+            return;
+        }
+
+        if (!world.getBlockState(stepFloor).isAir() && !world.getBlockState(stepFloor).isOf(Blocks.BEDROCK)) {
+            mineBlockGradually(bot, world, actor, stepFloor, null, hasTool);
+            return;
+        }
+
+        actor.refreshPositionAndAngles(
+            stepFront.getX() + 0.5,
+            stepFloor.getY(),
+            stepFront.getZ() + 0.5,
+            actor.getYaw(),
+            0.0f
+        );
     }
 
     public static void tickBuildHouse(AxoBotEntity bot, ServerWorld world, ServerPlayerEntity actor) {
@@ -197,7 +306,6 @@ public class BotMiningAndBuild {
         actor.lookAt(EntityAnchorArgumentType.EntityAnchor.EYES, Vec3d.ofCenter(pos));
         actor.swingHand(Hand.MAIN_HAND);
 
-        // Elle yavas (18 tick), aletle daha hizli (8 tick) kirilir
         int requiredTicks = hasTool ? 8 : 18;
         miningProgress++;
 
