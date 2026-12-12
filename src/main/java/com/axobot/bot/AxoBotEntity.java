@@ -5,16 +5,17 @@ import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.biome.Biome;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Random;
 import java.util.UUID;
 
 public class AxoBotEntity {
@@ -22,13 +23,15 @@ public class AxoBotEntity {
 
     private final ServerPlayerEntity owner;
     private final Map<String, BlockPos> savedLocations = new HashMap<>();
-    private final Random random = new Random();
 
     private FakePlayer playerBody;
     private BlockPos lastKnownOwnerPos;
     private String currentGoal = "IDLE";
-    private int stubbornCooldown = 0;
     private boolean active = false;
+
+    // Gecikmeli cevap kuyrugu (3 salise / kisa tepki suresi icin tick sayaci)
+    private int pendingReplyTicks = -1;
+    private String pendingReplyMessage = null;
 
     public AxoBotEntity(ServerPlayerEntity owner) {
         this.owner = owner;
@@ -58,6 +61,8 @@ public class AxoBotEntity {
         if (world.getServer() != null) {
             world.getServer().getPlayerManager().broadcast(joinMsg, false);
         }
+
+        say("Bastan soyleyeyim, inatciligim degil ama isimi tam ve net yaparim. Hazirim.");
     }
 
     public void moveNearOwner() {
@@ -80,30 +85,54 @@ public class AxoBotEntity {
 
         String lower = message.toLowerCase().trim();
 
-        if (stubbornCooldown <= 0 && random.nextInt(100) < 25) {
-            stubbornCooldown = 60;
-            say("Hemen degil, bir 3 saniye inat yapayim... tamam sonra basliyorum.");
+        if (lower.equals("bi") || lower.equals("bii") || lower.equals("biii") || lower.startsWith("bi ") || lower.startsWith("biii")) {
+            scheduleReply("Efendim, buradayim. Ne yapmamı istiyorsun?", 1);
+            return;
         }
 
-        if (lower.contains("elmas")) {
+        if (lower.contains("nerdesin") || lower.contains("neredesin") || lower.contains("koordinat")) {
+            BlockPos pos = getBodyPos();
+            String biomeName = getBiomeName(owner.getServerWorld(), pos);
+            scheduleReply(
+                "Konumum: X=" + pos.getX() + ", Y=" + pos.getY() + ", Z=" + pos.getZ() +
+                " | Biyom: " + biomeName + " | Gorev: " + currentGoal,
+                1
+            );
+            return;
+        }
+
+        if (lower.contains("elmas getir") || lower.contains("elmas")) {
             setGoal("MINE_DIAMOND");
-            say("Tamam, sifirdan basliyorum. Odun, tas, demir, elmas... Hadi bakalim!");
+            scheduleReply("Tamam, once eliyle yavas yavas odun kirarak basliyorum. Sonra kazma yapip ilerleyecegim.", 1);
         } else if (lower.contains("ev yap") || lower.contains("ev kur")) {
             setGoal("BUILD_HOUSE");
-            say("Tamam, bir ev yapip koordinatini kaydedecegim.");
-        } else if (lower.contains("nerede") || lower.contains("koordinat")) {
-            BlockPos home = savedLocations.get("home");
-            if (home != null) {
-                say("Ev koordinati: X=" + home.getX() + " Y=" + home.getY() + " Z=" + home.getZ());
-            } else {
-                say("Henuz kayitli ev yok.");
-            }
+            scheduleReply("Tamam, bir ev yapip koordinatini kaydedecegim.", 1);
         } else if (lower.contains("gel") || lower.contains("yanima")) {
             setGoal("FOLLOW_OWNER");
-            say("Seni hic unutmam, yuruyerek geliyorum!");
+            scheduleReply("Tamam, yanina geliyorum.", 1);
         } else {
-            say("Anladim: \"" + message + "\". Mevcut gorevim: " + currentGoal);
+            scheduleReply("Anladim: \"" + message + "\". Su anki gorevim: " + currentGoal + ".", 1);
         }
+    }
+
+    private void scheduleReply(String text, int delayTicks) {
+        this.pendingReplyMessage = text;
+        this.pendingReplyTicks = Math.max(1, delayTicks);
+    }
+
+    private String getBiomeName(ServerWorld world, BlockPos pos) {
+        if (world == null || pos == null) return "Bilinmeyen";
+        RegistryEntry<Biome> entry = world.getBiome(pos);
+        return entry.getKey()
+            .map(key -> key.getValue().getPath())
+            .orElse("Bilinmeyen");
+    }
+
+    public BlockPos getBodyPos() {
+        if (playerBody != null && playerBody.isAlive()) {
+            return playerBody.getBlockPos();
+        }
+        return owner != null ? owner.getBlockPos() : BlockPos.ORIGIN;
     }
 
     public void tick() {
@@ -114,18 +143,21 @@ public class AxoBotEntity {
             lastKnownOwnerPos = owner.getBlockPos();
         }
 
+        if (pendingReplyTicks > 0) {
+            pendingReplyTicks--;
+            if (pendingReplyTicks == 0 && pendingReplyMessage != null) {
+                say(pendingReplyMessage);
+                pendingReplyMessage = null;
+            }
+        }
+
         if (playerBody != null && playerBody.isAlive()) {
             playerBody.tick();
             if (!playerBody.isAlive()) {
                 this.active = false;
-                say("Eyvah, dustum! /axobot çağır ile tekrar cagirabilirsin.");
+                say("Dustum. /axobot çağır komutu ile beni tekrar cagirabilirsin.");
                 return;
             }
-        }
-
-        if (stubbornCooldown > 0) {
-            stubbornCooldown--;
-            return;
         }
 
         if (playerBody != null) {
@@ -136,7 +168,7 @@ public class AxoBotEntity {
             );
             if (distSqToOwner > 400.0 && !"FOLLOW_OWNER".equals(currentGoal)) {
                 currentGoal = "FOLLOW_OWNER";
-                say("Çok uzaklastin, yuruyerek yanina donuyorum!");
+                say("Aramizdaki mesafe cok acildi, yanina geliyorum.");
             }
         }
 
@@ -151,7 +183,7 @@ public class AxoBotEntity {
                     lastKnownOwnerPos.getZ() + 0.5
                 ) < 4.0) {
                     currentGoal = "IDLE";
-                    say("Geldim iste!");
+                    say("Yanindayim.");
                 }
             }
             default -> BotCombatSurvival.tick(this, world, playerBody != null ? playerBody : owner);
