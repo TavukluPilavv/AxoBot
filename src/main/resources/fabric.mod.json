@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "axobot",
+  "version": "${version}",
+  "name": "AxoBot",
+  "description": "Tek oyunculu Minecraft 1.21.1 icin sohbet eden, inatci, maden kazan ve ev yapan bot modu.",
+  "authors": [
+    "AxoBot"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.axobot.AxobotMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
